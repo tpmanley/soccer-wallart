@@ -27,6 +27,9 @@ class Board:
     mode: str = "next"
     # Today's finished games listed in the column ("today" and "results" modes), newest first.
     results: list[Match] = field(default_factory=list)
+    # The previous match day's results, newest first, filling rows today's games leave empty
+    # ("today" and "results" modes only).
+    earlier: list[Match] = field(default_factory=list)
 
 
 def _relevant(m: Match, cfg: Config) -> bool:
@@ -144,6 +147,7 @@ def _fill_column(board: Board, matches: list[Match], cfg: Config, now: datetime)
                   results, newest first. No padding with tomorrow's fixtures.
     2. "results": no games left today but some finished: today's results, newest first.
     3. "next":    no games today: NEXT UP as usual (build_board's `upcoming`).
+    In modes 1 and 2, rows still empty get the previous match day's results (`earlier`).
     """
     start, end = match_day(cfg, now)
     fid = board.featured.id if board.featured else None
@@ -160,7 +164,13 @@ def _fill_column(board: Board, matches: list[Match], cfg: Config, now: datetime)
     elif done:
         board.mode, board.upcoming, board.results = "results", [], done[:n]
     else:
-        board.mode, board.results = "next", []
+        board.mode, board.results, board.earlier = "next", [], []
+        return
+    prev = _daily(cfg, start.date() - timedelta(days=1))
+    earlier = sorted((m for m in matches
+                      if _relevant(m, cfg) and prev <= m.kickoff < start and m.id != fid and m.is_result),
+                     key=lambda m: m.kickoff, reverse=True)
+    board.earlier = earlier[: n - len(board.upcoming) - len(board.results)]
 
 
 def team_perspective(m: Match, cfg: Config) -> str:

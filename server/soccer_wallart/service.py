@@ -71,6 +71,7 @@ class Service:
         if board.featured is not None:   # the fallback above may have featured a listed game
             board.upcoming = [m for m in board.upcoming if m.id != board.featured.id]
             board.results = [m for m in board.results if m.id != board.featured.id]
+            board.earlier = [m for m in board.earlier if m.id != board.featured.id]
         if board.mode == "next":
             # Per-team LAST rows, only under NEXT UP: in the other modes the column already
             # lists today's results.
@@ -130,7 +131,7 @@ class Service:
                     ([board.featured] if board.featured else []) + board.upcoming])
         # Column mode and the result rows it lists (left out for a plain NEXT UP column without
         # LAST rows, so those boards keep the ETag they had before).
-        rows = [(m.id, m.state, m.home_score, m.away_score, m.winner) for m in board.results + board.recent]
+        rows = [(m.id, m.state, m.home_score, m.away_score, m.winner) for m in board.results + board.earlier + board.recent]
         if board.mode != "next" or rows:
             sig += f"|{board.mode}:{rows!r}"
         sig += f"|{layout}|{self.cfg.display.rotate}|{battery_state(battery, self.cfg.display.low_battery_percent)}|{now.astimezone(self.cfg.tz).date()}"

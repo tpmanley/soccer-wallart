@@ -743,3 +743,37 @@ def test_latest_result_of_the_day_is_the_one_held():
     b = build_board(ms, c, ct(21, 22))
     assert b.featured.id == "min" and b.hold_until == ct(23, 6)       # 48 h cap
     assert ids(b.results) == ["e11", "ars"]
+
+
+def test_short_days_fill_the_column_with_yesterdays_results():
+    c = cfg()
+    ms = [epl("y20", ct(20, 20), "post", (1, 0)), epl("y15", ct(20, 15), "post", (2, 2)),
+          epl("y9", ct(20, 9), "post", (0, 3)), epl("old", ct(19, 15), "post", (4, 4)),
+          epl("y16", ct(20, 16)),                                      # never finished: left out
+          epl("e9", ct(21, 9), "post", (1, 1)), epl("e13", ct(21, 13)), epl("e16", ct(21, 16)),
+          mk("min", ct(21, 19, 30)), epl("mon", ct(23, 14))]
+    # Two games to come and one result today: two rows left, yesterday's newest first.
+    b = build_board(ms, c, ct(21, 10))
+    assert b.mode == "today" and ids(b.upcoming) == ["e13", "e16"] and ids(b.results) == ["e9"]
+    assert ids(b.earlier) == ["y20", "y15"]
+    # Evening, today's games all done: today's results first, then yesterday's.
+    for m in ms[6:8]:
+        m.state, m.home_score, m.away_score = "post", 0, 0
+    b = build_board(ms, c, ct(21, 18))
+    assert b.mode == "results" and ids(b.results) == ["e16", "e13", "e9"] and ids(b.earlier) == ["y20", "y15"]
+    for layout in ("sunburst", "deco"):
+        f = Service(c, provider=object()).render(b, ct(21, 18), layout=layout)
+        im = Image.open(__import__("io").BytesIO(f.png))
+        assert {col for _, col in im.getcolors()} <= set(COLORS.values())
+    # NEXT UP days keep their own LAST rows instead.
+    assert build_board(ms, c, ct(22, 7)).earlier == []
+
+
+def test_yesterdays_results_skip_the_featured_match():
+    from soccer_wallart.selection import Board, _fill_column
+    c = cfg()
+    ms = [mk("min", ct(20, 19, 30), "post", (2, 1)), epl("y15", ct(20, 15), "post", (1, 0)),
+          epl("e14", ct(21, 14))]
+    b = Board(featured=ms[0], upcoming=[], generated_at=ct(21, 7))     # e.g. still held
+    _fill_column(b, ms, c, ct(21, 7))
+    assert b.mode == "today" and ids(b.upcoming) == ["e14"] and ids(b.earlier) == ["y15"]

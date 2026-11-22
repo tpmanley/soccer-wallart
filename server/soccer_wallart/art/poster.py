@@ -185,18 +185,24 @@ HEADERS = {"next": "NEXT UP", "today": "TODAY", "results": "TODAY'S RESULTS"}
 def draw_list(c: Canvas, matches: list[Match], fmt: Formatter, favorites: set[str], updated: datetime,
               battery: int | None = None, pick_broadcast=lambda bs: bs[0] if bs else None,
               recent: list[Match] = (), perspective=lambda m: m.home.id,
-              mode: str = "next", results: list[Match] = ()):
+              mode: str = "next", results: list[Match] = (), earlier: list[Match] = ()):
     """The right-hand column. `matches` are fixtures/live games, `results` today's finished games
-    (modes "today"/"results"), `recent` the per-team LAST rows (mode "next" only)."""
+    (modes "today"/"results"), `earlier` the previous match day's results under those,
+    `recent` the per-team LAST rows (mode "next" only)."""
     c.rect(LX0, PY0, LX1, BANNER_B, fill="red")
     head = HEADERS.get(mode, "NEXT UP")
+    if mode == "results" and earlier:
+        head = "RESULTS"                       # not all of them are today's
     hf, _ = c.fit(head, c.slab, 24, LX1 - LX0 - 16, min_size=16, spacing=3)
     c.text((LX0 + LX1) / 2, (PY0 + BANNER_B) / 2 + 1, head, hf, "white", "mm", spacing=3)
     if mode != "next":
         recent = ()
     n_up, n_recent = list_layout(len(matches), len(recent))
     matches, recent = matches[:n_up], list(recent)[:n_recent]
-    rows = [(m, False) for m in matches] + [(m, True) for m in results]
+    if mode == "next":
+        earlier = ()
+    rows = ([(m, None) for m in matches] + [(m, "FULL TIME") for m in results]
+            + [(m, f"FT {fmt.local(m.kickoff).strftime('%a').upper()}") for m in earlier])
     if recent:
         up_bottom = LIST_T + max(0, n_up * ROW_H - (ROW_H - ROW_BOX))
         draw_recent(c, recent, perspective, fmt, max(up_bottom + 10, LIST_T + 140 if not matches else 0))
@@ -205,9 +211,9 @@ def draw_list(c: Canvas, matches: list[Match], fmt: Formatter, favorites: set[st
         c.text((LX0 + LX1) / 2, mid, "NOTHING ELSE", c.condensed(26), "black", "mm", spacing=1)
         c.text((LX0 + LX1) / 2, mid + 28, "ON THE SCHEDULE", c.condensed(26), "black", "mm", spacing=1)
     y = LIST_T
-    for i, (m, is_result) in enumerate(rows):
-        if is_result:
-            _result_row(c, m, y, favorites, perspective)
+    for i, (m, result_label) in enumerate(rows):
+        if result_label:
+            _result_row(c, m, y, favorites, perspective, result_label)
         else:
             _fixture_row(c, m, y, fmt, favorites, pick_broadcast)
         y += ROW_H
@@ -248,7 +254,7 @@ def _fixture_row(c: Canvas, m: Match, y: float, fmt: Formatter, favorites: set[s
         c.text(text_x, y + 24 + j * 22, prefix + label, f, ink, "la")
 
 
-def _result_row(c: Canvas, m: Match, y: float, favorites: set[str], perspective):
+def _result_row(c: Canvas, m: Match, y: float, favorites: set[str], perspective, label: str = "FULL TIME"):
     """A finished game, laid out like a fixture row: W/D/L from your team's side in the box
     (a neutral FT for league games without one of your teams), then the score on each line."""
     text_x = LX0 + 54
@@ -262,7 +268,7 @@ def _result_row(c: Canvas, m: Match, y: float, favorites: set[str], perspective)
     else:
         c.rect(LX0, y, LX0 + 44, y + ROW_BOX, fill="black")
         c.text(LX0 + 22, y + ROW_BOX / 2 + 1, "FT", c.condensed(26), "white", "mm", spacing=1)
-    detail = [st.tag, "FULL TIME"]
+    detail = [st.tag, label]
     if m.winner and m.home_score == m.away_score:
         detail.append(f"{(m.home if m.winner == 'home' else m.away).abbreviation} ON PENS")
     c.text(text_x, y + 4, "  ·  ".join(detail), c.condensed(18), "red", "la", spacing=0.5)
@@ -334,5 +340,5 @@ def render_board(board, cfg, now: datetime | None = None, layout: str | None = N
         draw_empty(c, fmt)
     draw_list(c, board.upcoming, fmt, cfg.team_ids, board.generated_at, battery,
               cfg.pick_broadcast, board.recent, lambda m: team_perspective(m, cfg),
-              board.mode, board.results)
+              board.mode, board.results, board.earlier)
     return c.img
