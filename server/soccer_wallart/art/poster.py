@@ -182,6 +182,16 @@ def draw_empty(c: Canvas, fmt: Formatter):
 HEADERS = {"next": "NEXT UP", "today": "TODAY", "results": "TODAY'S RESULTS"}
 
 
+def column_header(mode: str, has_earlier: bool) -> str:
+    """The column's banner. When yesterday's results fill the rows under today's games, the
+    header must not claim the whole column is today's."""
+    if has_earlier and mode == "today":
+        return "TODAY & YESTERDAY"
+    if has_earlier and mode == "results":
+        return "RESULTS"
+    return HEADERS.get(mode, "NEXT UP")
+
+
 def draw_list(c: Canvas, matches: list[Match], fmt: Formatter, favorites: set[str], updated: datetime,
               battery: int | None = None, pick_broadcast=lambda bs: bs[0] if bs else None,
               recent: list[Match] = (), perspective=lambda m: m.home.id,
@@ -190,9 +200,7 @@ def draw_list(c: Canvas, matches: list[Match], fmt: Formatter, favorites: set[st
     (modes "today"/"results"), `earlier` the previous match day's results under those,
     `recent` the per-team LAST rows (mode "next" only)."""
     c.rect(LX0, PY0, LX1, BANNER_B, fill="red")
-    head = HEADERS.get(mode, "NEXT UP")
-    if mode == "results" and earlier:
-        head = "RESULTS"                       # not all of them are today's
+    head = column_header(mode, bool(earlier))
     hf, _ = c.fit(head, c.slab, 24, LX1 - LX0 - 16, min_size=16, spacing=3)
     c.text((LX0 + LX1) / 2, (PY0 + BANNER_B) / 2 + 1, head, hf, "white", "mm", spacing=3)
     if mode != "next":

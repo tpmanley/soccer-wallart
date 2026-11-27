@@ -777,3 +777,12 @@ def test_yesterdays_results_skip_the_featured_match():
     b = Board(featured=ms[0], upcoming=[], generated_at=ct(21, 7))     # e.g. still held
     _fill_column(b, ms, c, ct(21, 7))
     assert b.mode == "today" and ids(b.upcoming) == ["e14"] and ids(b.earlier) == ["y15"]
+
+
+def test_column_header_admits_yesterdays_results():
+    from soccer_wallart.art.poster import column_header
+    assert column_header("today", False) == "TODAY"
+    assert column_header("today", True) == "TODAY & YESTERDAY"
+    assert column_header("results", False) == "TODAY'S RESULTS"
+    assert column_header("results", True) == "RESULTS"
+    assert column_header("next", True) == "NEXT UP"
