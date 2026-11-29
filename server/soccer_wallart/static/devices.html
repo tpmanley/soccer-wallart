@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frame Battery</title>
+<style>
+:root {
+  --bg: #f3f1ec; --surface: #fffdf8; --fg: #1d1f22; --muted: #66686d; --line: #dedad1;
+  --accent: #1f6f50; --bar: #9db8ab; --warn: #b4540b; --bad: #b3261e;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15171a; --surface: #1d2024; --fg: #e8e6e1; --muted: #9a9ca1; --line: #30343a;
+          --accent: #5cc39a; --bar: #3d5f51; --warn: #f0a24b; --bad: #ff7a6e; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 var(--sans); padding: 0 16px 48px; }
+.wrap { max-width: 920px; margin: 0 auto; }
+header { padding: 28px 0 12px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
+h1 { margin: 0; font-size: 26px; font-weight: 650; }
+.sub { color: var(--muted); font-size: 14px; }
+.range { margin-left: auto; display: flex; gap: 4px; }
+.range button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px;
+                background: var(--surface); color: var(--fg); cursor: pointer; }
+.range button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+section.dev { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px;
+              margin-top: 16px; }
+section.dev h2 { margin: 0 0 14px; font-size: 16px; font-family: var(--mono); font-weight: 500; color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 20px; }
+.stat .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.stat .v { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.stat .n { font-size: 13px; color: var(--muted); }
+.warn { color: var(--warn); } .bad { color: var(--bad); }
+h3 { font-size: 13px; font-weight: 600; margin: 22px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font: 11px var(--sans); fill: var(--muted); }
+.grid { stroke: var(--line); stroke-width: 1; }
+.line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.dot { fill: var(--accent); }
+.barr { fill: var(--bar); }
+.barr:hover { fill: var(--accent); }
+.note { color: var(--muted); font-size: 13px; margin-top: 10px; }
+.empty, .error { color: var(--muted); padding: 32px 0; }
+.error { color: var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Frame battery</h1>
+    <span class="sub" id="gen"></span>
+    <div class="range" role="group" aria-label="History range">
+      <button type="button" data-days="7">7 d</button>
+      <button type="button" data-days="14">14 d</button>
+      <button type="button" data-days="30">30 d</button>
+      <button type="button" data-days="90">90 d</button>
+    </div>
+  </header>
+  <main id="out"><p class="empty">Loading…</p></main>
+</div>
+<script>
+(function () {
+  const out = document.getElementById("out");
+  let days = 14;
+  try { days = +localStorage.getItem("days") || 14; } catch (e) {}
+
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+  const fmtTime = iso => iso ? new Date(iso).toLocaleString([], {weekday: "short", month: "short", day: "numeric",
+                                                                  hour: "numeric", minute: "2-digit"}) : "—";
+  const fmtDay = iso => new Date(iso + "T12:00").toLocaleDateString([], {month: "short", day: "numeric"});
+  const ago = m => m == null ? "" : m < 60 ? m + " min ago" : m < 2880 ? Math.round(m / 60) + " h ago"
+                                           : Math.round(m / 1440) + " days ago";
+  const svgEl = (w, h, body) => `<svg viewBox="0 0 ${w} ${h}" role="img">${body}</svg>`;
+
+  const chartW = () => Math.min(860, Math.max(320, out.clientWidth - 42));
+
+  function batteryChart(readings, startDay) {
+    const W = chartW(), H = 200, L = 34, R = 8, T = 8, B = 22;
+    const t0 = new Date(startDay + "T00:00").getTime(), t1 = Date.now();
+    const x = t => L + (t - t0) / (t1 - t0) * (W - L - R), y = b => T + (100 - b) / 100 * (H - T - B);
+    let g = "";
+    for (const v of [0, 25, 50, 75, 100])
+      g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`;
+    const ticks = W < 600 ? 3 : 6;
+    for (let i = 0; i <= ticks; i++) {
+      const t = t0 + (t1 - t0) * i / ticks;
+      g += `<text x="${x(t)}" y="${H - 4}" text-anchor="middle">${new Date(t).toLocaleDateString([], {month: "short", day: "numeric"})}</text>`;
+    }
+    if (!readings.length) return svgEl(W, H, g + `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">no readings in this range</text>`);
+    const pts = readings.map(([iso, b]) => [x(new Date(iso).getTime()), y(b), iso, b]);
+    g += `<polyline class="line" points="${pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}"/>`;
+    if (pts.length <= 120)
+      g += pts.map(p => `<circle class="dot" cx="${p[0]}" cy="${p[1]}" r="2.5"><title>${esc(fmtTime(p[2]))}: ${p[3]}%</title></circle>`).join("");
+    return svgEl(W, H, g);
+  }
+
+  function checkinChart(daily) {
+    const W = chartW(), H = 150, L = 34, R = 8, T = 8, B = 22;
+    const max = Math.max(4, ...daily.map(d => d.checkins));
+    const step = (W - L - R) / daily.length, bw = Math.max(2, step * 0.7);
+    const y = v => T + (1 - v / max) * (H - T - B);
+    let g = "";
+    for (const v of [0, Math.round(max / 2), max])
+      g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+    const every = Math.ceil(daily.length / (W < 600 ? 5 : 10));
+    daily.forEach((d, i) => {
+      const cx = L + step * i + step / 2;
+      const batt = d.battery_last == null ? "" : `, battery ${d.battery_max}–${d.battery_min}%`;
+      g += `<rect class="barr" x="${cx - bw / 2}" y="${y(d.checkins)}" width="${bw}" height="${y(0) - y(d.checkins)}" rx="2">` +
+           `<title>${esc(fmtDay(d.date))}: ${d.checkins} check-ins (${d.redraws} redraws)${batt}</title></rect>`;
+      if (i % every === 0) g += `<text x="${cx}" y="${H - 4}" text-anchor="middle">${esc(fmtDay(d.date))}</text>`;
+    });
+    return svgEl(W, H, g);
+  }
+
+  function stat(k, v, n, cls) {
+    return `<div class="stat"><div class="k">${esc(k)}</div><div class="v ${cls || ""}">${v}</div><div class="n">${n || ""}</div></div>`;
+  }
+
+  function card(d) {
+    const b = d.battery;
+    const bcls = b == null ? "" : b <= 10 ? "bad" : b <= 20 ? "warn" : "";
+    const left = d.days_remaining;
+    const lcls = left == null ? "" : left < 3 ? "bad" : left < 7 ? "warn" : "";
+    const leftTxt = left == null ? "—" : left < 2 ? Math.round(left * 24) + " h" : left.toFixed(left < 10 ? 1 : 0) + " days";
+    const seenCls = d.overdue ? "bad" : "";
+    return `<section class="dev"><h2>${esc(d.device)}</h2><div class="stats">` +
+      stat("Battery", b == null ? "—" : b + "%", d.battery_seen ? "at " + esc(fmtTime(d.battery_seen)) : "not reported", bcls) +
+      stat("Time left", leftTxt, d.empty_at ? "empty around " + esc(fmtTime(d.empty_at)) : esc(d.estimate_note || ""), lcls) +
+      stat("Drain", d.drain_per_day == null ? "—" : d.drain_per_day.toFixed(1) + "%", "per day",
+           "") +
+      stat("Check-ins today", d.checkins_today, d.checkins_per_day_7d + " a day over the last 7 days") +
+      stat("Last seen", ago(d.minutes_since_seen), (d.overdue ? "overdue · " : "next ") + esc(fmtTime(d.next_expected)), seenCls) +
+      `</div><h3>Battery</h3>${batteryChart(d.readings, d.days[0].date)}` +
+      `<h3>Check-ins per day</h3>${checkinChart(d.days)}` +
+      `<p class="note">${esc(d.estimate_note || "")}${d.last_charged_at ? " · last charged " + esc(fmtTime(d.last_charged_at)) : ""}</p></section>`;
+  }
+
+  async function load() {
+    document.querySelectorAll(".range button").forEach(b => b.setAttribute("aria-pressed", +b.dataset.days === days));
+    try {
+      const list = await (await fetch("api/devices", {cache: "no-store"})).json();
+      document.getElementById("gen").textContent = "Updated " + fmtTime(list.generated_at);
+      if (!list.devices.length) { out.innerHTML = '<p class="empty">No check-ins yet. They appear after the frame next wakes up.</p>'; return; }
+      const full = await Promise.all(list.devices.map(d =>
+        fetch("api/devices/" + encodeURIComponent(d.device) + "?days=" + days, {cache: "no-store"}).then(r => r.json())));
+      out.innerHTML = full.map(card).join("");
+    } catch (e) {
+      out.innerHTML = '<p class="error">Couldn’t load the device data (' + esc(e.message) + ").</p>";
+    }
+  }
+
+  document.querySelectorAll(".range button").forEach(b => b.addEventListener("click", () => {
+    days = +b.dataset.days; try { localStorage.setItem("days", days); } catch (e) {} load();
+  }));
+  load();
+  setInterval(load, 5 * 60 * 1000);
+})();
+</script>
+</body>
+</html>

@@ -6,5 +6,6 @@ teams:
 leagues: [eng.1, uefa.champions, esp.1]
 featured_priority: [teams, uefa.champions, eng.1]
 cache_dir: /tmp/soccer-wallart-test-cache
+device_log: /tmp/soccer-wallart-test-cache/devices.db
 watch:
   livesoccertv: false

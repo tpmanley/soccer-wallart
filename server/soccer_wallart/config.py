@@ -95,6 +95,9 @@ class Config(BaseModel):
     # Relative paths are resolved against the directory containing config.yaml.
     cache_dir: str = ".cache"
     cache_ttl_minutes: int = 60
+    # Check-in log (battery and wake times) for the /devices page. Relative to config.yaml.
+    device_log: str = "devices.db"
+    device_log_days: int = 180
 
     @field_validator("timezone")
     @classmethod
@@ -159,4 +162,7 @@ def load_config(path: str | os.PathLike | None = None, required: bool = True) ->
     cache = Path(cfg.cache_dir).expanduser()
     if not cache.is_absolute():
         cfg.cache_dir = str((path.resolve().parent / cache))
+    log = Path(cfg.device_log).expanduser()
+    if not log.is_absolute():
+        cfg.device_log = str((path.resolve().parent / log))
     return cfg

@@ -52,7 +52,14 @@ cp config.example.yaml config.yaml         # pick your teams/leagues
 | `GET /preview.png?scale=2` | The same image as a PNG |
 | `GET /board.json` | What's on the board, for debugging |
 | `GET /gallery` | Every layout rendered from offline sample data |
+| `GET /devices` | Battery and check-in page for the frames: battery level, estimated time left, drain per day, check-ins per day |
+| `GET /api/devices` | The same as JSON for every frame: latest battery, check-ins today and per day (7-day average), drain rate, `days_remaining`, `empty_at` |
+| `GET /api/devices/{device}?days=14` | One frame's summary plus per-day check-ins and battery range, and every battery reading |
 | `GET /healthz` | Quick health check (also used by Docker) |
+
+Every `/frame.bin` request is logged as a check-in in `devices.db` next to `config.yaml`. A frame is keyed by
+`?device=<name>` if it sends one, otherwise by its IP address. The time-left estimate is a straight-line fit of the
+battery readings since the last charge, so it needs about 6 hours and a 2-point drop after charging before it shows.
 
 The server refuses to start without a config file, and says where it looked. That way a
 wrong path never quietly gives you a board without your teams.

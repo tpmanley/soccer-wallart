@@ -6,12 +6,18 @@
   GET /board.json  what's on the board (debugging)
   GET /gallery     every layout rendered from offline sample data
   GET /gallery/{match}/{layout}.png
+  GET /devices     battery and check-in page for the frames
+  GET /api/devices every frame's latest battery, check-ins and battery estimate
+  GET /api/devices/{device}?days=14  the same plus per-day history and battery readings
+
+Each /frame.bin request is logged as a check-in, keyed by ?device=<name> or the client IP.
 """
 from __future__ import annotations
 
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
@@ -19,6 +25,7 @@ from fastapi.responses import HTMLResponse
 from .art.layouts import LAYOUTS
 from .config import load_config
 from .sample import sample_board, sample_matches
+from .devices import DeviceLog
 from .service import Frame, Service, battery_state
 
 app = FastAPI(title="Soccer Wall Art")
@@ -27,6 +34,7 @@ _svc = Service(_cfg)
 _lock = threading.Lock()
 _memo: dict[tuple, tuple[float, Frame]] = {}
 MEMO_SECONDS = 60
+_devices = DeviceLog(_cfg.device_log, _cfg.device_log_days)
 
 
 def _frame(layout: str | None, battery: int | None) -> Frame:
@@ -53,14 +61,45 @@ def healthz():
 
 
 @app.get("/frame.bin")
-def frame_bin(request: Request, battery: int | None = Query(None, ge=0, le=100), layout: str | None = None):
+def frame_bin(request: Request, battery: int | None = Query(None, ge=0, le=100), layout: str | None = None,
+              device: str | None = Query(None, min_length=1, max_length=64)):
     _check_layout(layout)
     f = _frame(layout, battery)
     headers = {"ETag": f'"{f.etag}"', "X-Sleep-Seconds": str(f.sleep_seconds), "Cache-Control": "no-cache"}
     inm = request.headers.get("if-none-match", "").strip('"')
-    if inm == f.etag:
+    status = 304 if inm == f.etag else 200
+    _record(device or (request.client.host if request.client else "unknown"), battery, status, f.sleep_seconds)
+    if status == 304:
         return Response(status_code=304, headers=headers)
     return Response(f.native, media_type="application/octet-stream", headers=headers)
+
+
+def _record(device: str, battery: int | None, status: int, sleep_s: int) -> None:
+    try:
+        _devices.record(device, battery, status, sleep_s)
+    except Exception:  # a logging failure must never stop the frame getting its picture
+        import logging
+        logging.getLogger(__name__).exception("couldn't log the check-in")
+
+
+@app.get("/api/devices")
+def api_devices():
+    now = datetime.now(timezone.utc)
+    return {"generated_at": now.astimezone(_cfg.tz).isoformat(timespec="seconds"), "timezone": _cfg.timezone,
+            "devices": [_devices.summary(d, now, _cfg.tz) for d in _devices.devices()]}
+
+
+@app.get("/api/devices/{device}")
+def api_device(device: str, days: int = Query(14, ge=1, le=180)):
+    if device not in _devices.devices():
+        raise HTTPException(404, "no check-ins from that device")
+    now = datetime.now(timezone.utc)
+    return {**_devices.summary(device, now, _cfg.tz), **_devices.history(device, now, _cfg.tz, days)}
+
+
+@app.get("/devices", response_class=HTMLResponse)
+def devices_page():
+    return (Path(__file__).parent / "static" / "devices.html").read_text()
 
 
 @app.get("/preview.png")

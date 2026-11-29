@@ -8,3 +8,6 @@ firmware/.pio/
 firmware/include/secrets.h
 /config/
 .env
+*.db
+*.db-wal
+*.db-shm

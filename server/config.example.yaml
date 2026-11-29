@@ -60,3 +60,8 @@ display:
 
 cache_dir: .cache
 cache_ttl_minutes: 60
+
+# Every /frame.bin request is logged here (battery level and wake times) for the /devices page
+# and /api/devices. Relative to this file, so /config/devices.db in Docker.
+device_log: devices.db
+device_log_days: 180         # how long to keep check-ins
