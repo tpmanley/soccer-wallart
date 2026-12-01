@@ -182,9 +182,13 @@ def draw_empty(c: Canvas, fmt: Formatter):
 HEADERS = {"next": "NEXT UP", "today": "TODAY", "results": "TODAY'S RESULTS"}
 
 
-def column_header(mode: str, has_earlier: bool) -> str:
-    """The column's banner. When yesterday's results fill the rows under today's games, the
-    header must not claim the whole column is today's."""
+def column_header(mode: str, has_earlier: bool, has_later: bool = False) -> str:
+    """The column's banner. When yesterday's results or later fixtures fill the rows under
+    today's games, the header must not claim the whole column is today's."""
+    if has_later and (mode == "results" or has_earlier):
+        return "RESULTS & FIXTURES"
+    if has_later and mode == "today":
+        return "TODAY & NEXT UP"
     if has_earlier and mode == "today":
         return "TODAY & YESTERDAY"
     if has_earlier and mode == "results":
@@ -195,22 +199,25 @@ def column_header(mode: str, has_earlier: bool) -> str:
 def draw_list(c: Canvas, matches: list[Match], fmt: Formatter, favorites: set[str], updated: datetime,
               battery: int | None = None, pick_broadcast=lambda bs: bs[0] if bs else None,
               recent: list[Match] = (), perspective=lambda m: m.home.id,
-              mode: str = "next", results: list[Match] = (), earlier: list[Match] = ()):
+              mode: str = "next", results: list[Match] = (), earlier: list[Match] = (),
+              later: list[Match] = ()):
     """The right-hand column. `matches` are fixtures/live games, `results` today's finished games
     (modes "today"/"results"), `earlier` the previous match day's results under those,
+    `later` fixtures after today filling the rows left after those,
     `recent` the per-team LAST rows (mode "next" only)."""
     c.rect(LX0, PY0, LX1, BANNER_B, fill="red")
-    head = column_header(mode, bool(earlier))
+    if mode == "next":
+        earlier, later = (), ()
+    head = column_header(mode, bool(earlier), bool(later))
     hf, _ = c.fit(head, c.slab, 24, LX1 - LX0 - 16, min_size=16, spacing=3)
     c.text((LX0 + LX1) / 2, (PY0 + BANNER_B) / 2 + 1, head, hf, "white", "mm", spacing=3)
     if mode != "next":
         recent = ()
     n_up, n_recent = list_layout(len(matches), len(recent))
     matches, recent = matches[:n_up], list(recent)[:n_recent]
-    if mode == "next":
-        earlier = ()
     rows = ([(m, None) for m in matches] + [(m, "FULL TIME") for m in results]
-            + [(m, f"FT {fmt.local(m.kickoff).strftime('%a').upper()}") for m in earlier])
+            + [(m, f"FT {fmt.local(m.kickoff).strftime('%a').upper()}") for m in earlier]
+            + [(m, None) for m in later])
     if recent:
         up_bottom = LIST_T + max(0, n_up * ROW_H - (ROW_H - ROW_BOX))
         draw_recent(c, recent, perspective, fmt, max(up_bottom + 10, LIST_T + 140 if not matches else 0))
@@ -348,5 +355,5 @@ def render_board(board, cfg, now: datetime | None = None, layout: str | None = N
         draw_empty(c, fmt)
     draw_list(c, board.upcoming, fmt, cfg.team_ids, board.generated_at, battery,
               cfg.pick_broadcast, board.recent, lambda m: team_perspective(m, cfg),
-              board.mode, board.results, board.earlier)
+              board.mode, board.results, board.earlier, board.later)
     return c.img

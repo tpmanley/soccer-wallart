@@ -22,7 +22,7 @@ class Board:
     hold_until: datetime | None = None
     # What the right-hand column shows (see column_mode):
     #   "today"    today's games still to come (upcoming), then today's results to fill rows
-    #   "results"  no games left today: today's results only
+    #   "results"  no games left today: today's results, then fixtures to fill rows
     #   "next"     nothing today: NEXT UP fixtures, plus the per-team LAST rows (recent)
     mode: str = "next"
     # Today's finished games listed in the column ("today" and "results" modes), newest first.
@@ -30,6 +30,9 @@ class Board:
     # The previous match day's results, newest first, filling rows today's games leave empty
     # ("today" and "results" modes only).
     earlier: list[Match] = field(default_factory=list)
+    # Fixtures after today, soonest first, filling any rows still empty under those
+    # ("today" and "results" modes only), so a quiet day's column isn't left half blank.
+    later: list[Match] = field(default_factory=list)
 
 
 def _relevant(m: Match, cfg: Config) -> bool:
@@ -147,7 +150,8 @@ def _fill_column(board: Board, matches: list[Match], cfg: Config, now: datetime)
                   results, newest first. No padding with tomorrow's fixtures.
     2. "results": no games left today but some finished: today's results, newest first.
     3. "next":    no games today: NEXT UP as usual (build_board's `upcoming`).
-    In modes 1 and 2, rows still empty get the previous match day's results (`earlier`).
+    In modes 1 and 2, rows still empty get the previous match day's results (`earlier`), and
+    any still empty after that get the next fixtures after today (`later`).
     """
     start, end = match_day(cfg, now)
     fid = board.featured.id if board.featured else None
@@ -171,6 +175,13 @@ def _fill_column(board: Board, matches: list[Match], cfg: Config, now: datetime)
                       if _relevant(m, cfg) and prev <= m.kickoff < start and m.id != fid and m.is_result),
                      key=lambda m: m.kickoff, reverse=True)
     board.earlier = earlier[: n - len(board.upcoming) - len(board.results)]
+    spare = n - len(board.upcoming) - len(board.results) - len(board.earlier)
+    if spare > 0:
+        horizon = now + timedelta(days=cfg.lookahead_days)
+        later = sorted((m for m in matches
+                        if _relevant(m, cfg) and end <= m.kickoff <= horizon and m.state == "pre"
+                        and m.id != fid), key=lambda m: m.kickoff)
+        board.later = later[:spare]
 
 
 def team_perspective(m: Match, cfg: Config) -> str:

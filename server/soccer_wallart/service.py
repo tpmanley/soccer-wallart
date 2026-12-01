@@ -72,6 +72,7 @@ class Service:
             board.upcoming = [m for m in board.upcoming if m.id != board.featured.id]
             board.results = [m for m in board.results if m.id != board.featured.id]
             board.earlier = [m for m in board.earlier if m.id != board.featured.id]
+            board.later = [m for m in board.later if m.id != board.featured.id]
         if board.mode == "next":
             # Per-team LAST rows, only under NEXT UP: in the other modes the column already
             # lists today's results.
@@ -83,7 +84,7 @@ class Service:
             n_up, n_recent = list_layout(len(board.upcoming), len(recent))
             board.upcoming, board.recent = board.upcoming[:n_up], recent[:n_recent]
         if self.listings:
-            self.listings.fill(([board.featured] if board.featured else []) + board.upcoming)
+            self.listings.fill(([board.featured] if board.featured else []) + board.upcoming + board.later)
         return board
 
     def _team_fixtures(self, now: datetime) -> list:
@@ -134,6 +135,8 @@ class Service:
         rows = [(m.id, m.state, m.home_score, m.away_score, m.winner) for m in board.results + board.earlier + board.recent]
         if board.mode != "next" or rows:
             sig += f"|{board.mode}:{rows!r}"
+        if board.later:
+            sig += "|later:" + repr([(m.id, m.kickoff, self.cfg.pick_broadcast(m.broadcasts)) for m in board.later])
         sig += f"|{layout}|{self.cfg.display.rotate}|{battery_state(battery, self.cfg.display.low_battery_percent)}|{now.astimezone(self.cfg.tz).date()}"
         etag = hashlib.sha1(sig.encode()).hexdigest()[:16]
         return Frame(board, indices_to_png(idx), native, etag, next_wake_seconds(board, self.cfg, now))

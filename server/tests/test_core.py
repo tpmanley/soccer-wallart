@@ -786,3 +786,36 @@ def test_column_header_admits_yesterdays_results():
     assert column_header("results", False) == "TODAY'S RESULTS"
     assert column_header("results", True) == "RESULTS"
     assert column_header("next", True) == "NEXT UP"
+
+
+def test_quiet_days_fill_spare_rows_with_later_fixtures():
+    c = cfg()
+    ms = [epl("e14", ct(21, 14)), mk("min", ct(21, 19, 30)),           # today: one listed, one featured
+          epl("w11", ct(22, 11)), epl("w13", ct(22, 13, 30)), epl("w14", ct(22, 14, 15)),
+          epl("th14", ct(23, 14)), epl("th15", ct(23, 15)),
+          epl("far", ct(29, 14))]                                       # past the lookahead: left out
+    b = build_board(ms, c, ct(21, 10))
+    assert b.featured.id == "min" and b.mode == "today" and ids(b.upcoming) == ["e14"]
+    assert b.earlier == [] and ids(b.later) == ["w11", "w13", "w14", "th14"]
+    # Yesterday's results come first; fixtures only take the rows still empty after them.
+    ms.append(epl("y20", ct(20, 20), "post", (1, 0)))
+    b = build_board(ms, c, ct(21, 10))
+    assert ids(b.earlier) == ["y20"] and ids(b.later) == ["w11", "w13", "w14"]
+    # A full column takes no fixtures, and NEXT UP days never get them.
+    ms += [epl(f"t{h}", ct(21, h)) for h in (15, 16, 17, 18)]
+    assert build_board(ms, c, ct(21, 10)).later == []
+    assert build_board(ms, c, ct(24, 7)).later == []
+    for layout in ("sunburst", "deco"):
+        b = build_board(ms[:8], c, ct(21, 10))
+        f = Service(c, provider=object()).render(b, ct(21, 10), layout=layout)
+        im = Image.open(__import__("io").BytesIO(f.png))
+        assert {col for _, col in im.getcolors()} <= set(COLORS.values())
+
+
+def test_column_header_admits_later_fixtures():
+    from soccer_wallart.art.poster import column_header
+    assert column_header("today", False, True) == "TODAY & NEXT UP"
+    assert column_header("today", True, True) == "RESULTS & FIXTURES"
+    assert column_header("results", False, True) == "RESULTS & FIXTURES"
+    assert column_header("results", True, False) == "RESULTS"
+    assert column_header("next", False, True) == "NEXT UP"
