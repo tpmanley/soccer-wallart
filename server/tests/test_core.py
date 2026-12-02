@@ -819,3 +819,21 @@ def test_column_header_admits_later_fixtures():
     assert column_header("results", False, True) == "RESULTS & FIXTURES"
     assert column_header("results", True, False) == "RESULTS"
     assert column_header("next", False, True) == "NEXT UP"
+
+
+def test_busy_league_round_cannot_push_your_teams_result_off_the_column():
+    # Tonight's case: five EPL results kicked off after Liverpool's (here, Minnesota's) game.
+    c = cfg()
+    ms = [mk("min", ct(21, 13, 30), "post", (2, 0), home="min", away="stl")]
+    ms += [epl(f"e{i}", ct(21, 14, 15), "post", (1, 1)) for i in range(5)]
+    ms += [mk("ucl", ct(24, 14), comp=UCL_C, home="psg", away="bar")]
+    b = build_board(ms, c, ct(21, 23))
+    assert b.mode == "results" and len(b.results) == 5
+    assert "min" in ids(b.results) and ids(b.results)[-1] == "min"    # kept, still newest first
+    # Yesterday's rows follow the same rule.
+    ms2 = [mk("ymin", ct(20, 13), "post", (1, 0), home="min", away="stl")]
+    ms2 += [epl(f"y{i}", ct(20, 15), "post", (0, 0)) for i in range(5)]
+    ms2 += [epl("today", ct(21, 12), "post", (1, 0)), epl("t2", ct(21, 14)),
+            mk("ucl", ct(24, 14), comp=UCL_C, home="psg", away="bar")]
+    b = build_board(ms2, c, ct(21, 10))
+    assert "ymin" in ids(b.earlier)

@@ -164,9 +164,9 @@ def _fill_column(board: Board, matches: list[Match], cfg: Config, now: datetime)
     n = cfg.list_size
     if to_come:
         board.mode, board.upcoming = "today", to_come[:n]
-        board.results = done[: n - len(board.upcoming)]
+        board.results = _pick_results(done, n - len(board.upcoming), cfg)
     elif done:
-        board.mode, board.upcoming, board.results = "results", [], done[:n]
+        board.mode, board.upcoming, board.results = "results", [], _pick_results(done, n, cfg)
     else:
         board.mode, board.results, board.earlier = "next", [], []
         return
@@ -174,7 +174,7 @@ def _fill_column(board: Board, matches: list[Match], cfg: Config, now: datetime)
     earlier = sorted((m for m in matches
                       if _relevant(m, cfg) and prev <= m.kickoff < start and m.id != fid and m.is_result),
                      key=lambda m: m.kickoff, reverse=True)
-    board.earlier = earlier[: n - len(board.upcoming) - len(board.results)]
+    board.earlier = _pick_results(earlier, n - len(board.upcoming) - len(board.results), cfg)
     spare = n - len(board.upcoming) - len(board.results) - len(board.earlier)
     if spare > 0:
         horizon = now + timedelta(days=cfg.lookahead_days)
@@ -182,6 +182,16 @@ def _fill_column(board: Board, matches: list[Match], cfg: Config, now: datetime)
                         if _relevant(m, cfg) and end <= m.kickoff <= horizon and m.state == "pre"
                         and m.id != fid), key=lambda m: m.kickoff)
         board.later = later[:spare]
+
+
+def _pick_results(results: list[Match], k: int, cfg: Config) -> list[Match]:
+    """Up to k of `results` (newest first). Your teams' results are kept first, so a busy league
+    round can't push them off the column; the rest go to the newest league results. The picks
+    stay newest first."""
+    if k <= 0:
+        return []
+    keep = {m.id for m in sorted(results, key=lambda m: not (m.team_ids & cfg.team_ids))[:k]}
+    return [m for m in results if m.id in keep]
 
 
 def team_perspective(m: Match, cfg: Config) -> str:
