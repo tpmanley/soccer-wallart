@@ -33,6 +33,10 @@ RTC_DATA_ATTR int32_t lastChannel = 0;
 
 static XPowersPMU pmu;
 static bool pmuOk = false;
+// Why the PMIC last powered up and down (AXP2101 registers 0x20 and 0x21). They are latched until
+// the PMIC next powers up, so after an unexpected outage they name its cause, e.g. 0x21 bit 3 =
+// VSYS undervoltage, bit 0 = power key held, bit 7 = over-temperature.
+static uint8_t pmicOnSource = 0, pmicOffSource = 0;
 
 // Wake the AXP2101 from the sleep mode set in pmicSleep(), the way Waveshare's power test does:
 // a low pulse on its IRQ line.
@@ -54,6 +58,9 @@ static void initPmic() {
     Serial.println("pmic: init failed");
     return;
   }
+  pmicOnSource = pmu.readRegister(XPOWERS_AXP2101_PWRON_STATUS);
+  pmicOffSource = pmu.readRegister(XPOWERS_AXP2101_PWROFF_STATUS);
+  Serial.printf("pmic: power-on source 0x%02x, power-off source 0x%02x\n", pmicOnSource, pmicOffSource);
   pmu.disableSleep();
   pmu.setVbusCurrentLimit(XPOWERS_AXP2101_VBUS_CUR_LIM_2000MA);
   if (pmu.getDC1Voltage() != 3300) pmu.setDC1Voltage(3300);
@@ -159,7 +166,8 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   bool forced = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT1;
-  Serial.printf("wake cause %d, last etag '%s'%s\n", (int)esp_sleep_get_wakeup_cause(), lastEtag,
+  Serial.printf("reset reason %d, wake cause %d, last etag '%s'%s\n", (int)esp_reset_reason(),
+                (int)esp_sleep_get_wakeup_cause(), lastEtag,
                 forced ? " (KEY pressed: forcing redraw)" : "");
 
   initPmic();
@@ -172,6 +180,11 @@ void setup() {
   String url = FRAME_URL;
   int batt = batteryPercent();
   if (batt >= 0) url += String(url.indexOf('?') >= 0 ? "&" : "?") + "battery=" + batt;
+  // Boot diagnostics, so the server's access log shows why the frame woke: ESP reset reason,
+  // wake cause, and the PMIC's power-on/off sources.
+  url += String(url.indexOf('?') >= 0 ? "&" : "?") + "boot=" + (int)esp_reset_reason() + "." +
+         (int)esp_sleep_get_wakeup_cause() + "." + String(pmicOnSource, HEX) + "." +
+         String(pmicOffSource, HEX);
 
   HTTPClient http;
   http.setTimeout(HTTP_TIMEOUT_MS);
