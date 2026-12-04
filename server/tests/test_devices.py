@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from soccer_wallart import app as app_module
-from soccer_wallart.devices import DeviceLog, estimate
+from soccer_wallart.devices import DeviceLog, decode_boot, estimate
 from test_app import FakeProvider
 
 TZ = ZoneInfo("America/Chicago")
@@ -74,3 +74,38 @@ def test_frame_requests_are_logged_and_served(client):
     assert client.get("/api/devices/nope").status_code == 404
     page = client.get("/devices")
     assert page.status_code == 200 and "api/devices" in page.text
+
+
+def test_restarts_are_decoded_with_the_silence_before_them(tmp_path):
+    log = DeviceLog(tmp_path / "d.db")
+    now = datetime(2026, 12, 4, 18, 0, tzinfo=TZ)
+    t = now.timestamp()
+    log.record("frame", 80, 200, 6 * H, ts=t - 30 * H, boot="8.4.4.1")      # normal timer wake
+    log.record("frame", 80, 200, 6 * H, ts=t - 2 * H, boot="1.0.1.9")       # power-on after 28 h off
+    log.record("frame", 80, 304, 6 * H, ts=t - 1 * H, boot="bogus;drop")    # malformed: ignored
+    s = log.summary("frame", now, TZ)
+    (r,) = s["restarts_7d"]
+    assert r["reset"].startswith("power-on") and r["unexpected"] is False
+    assert r["pmic_on_source"] == ["PWR button"]
+    assert r["pmic_off_source"] == ["PWR button held down", "battery too low (VSYS undervoltage)"]
+    assert r["silent_before_minutes"] == 28 * 60
+    assert s["last_boot"]["code"] == "1.0.1.9"
+    assert decode_boot("9.0.4.0")["unexpected"] is True and decode_boot("8.4.4.1")["restart"] is False
+
+
+def test_old_database_gains_the_boot_column(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(tmp_path / "d.db")
+    db.execute("CREATE TABLE checkins (ts REAL NOT NULL, device TEXT NOT NULL, battery INTEGER,"
+               " status INTEGER NOT NULL, sleep_s INTEGER)")
+    db.execute("INSERT INTO checkins VALUES (1, 'frame', 50, 200, 60)")
+    db.commit(); db.close()
+    log = DeviceLog(tmp_path / "d.db")
+    log.record("frame", 49, 200, 60, ts=2, boot="11.0.4.1")
+    assert len(log.rows("frame", 0)) == 2
+
+
+def test_frame_boot_parameter_is_logged(client):
+    client.get("/frame.bin?battery=93&boot=11.0.4.1")
+    (d,) = client.get("/api/devices").json()["devices"]
+    assert d["last_boot"]["reset"].startswith("USB") and d["restarts_7d"][0]["pmic_off_source"] == ["PWR button held down"]

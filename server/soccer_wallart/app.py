@@ -1,7 +1,8 @@
 """HTTP API for the e-ink frame.
 
   GET /frame.bin   packed 4bpp native buffer for the panel; honours If-None-Match.
-                   Headers: ETag, X-Sleep-Seconds. Query: battery=<0-100>, layout=<name>
+                   Headers: ETag, X-Sleep-Seconds. Query: battery=<0-100>, layout=<name>,
+                   boot=<reset>.<wake>.<pmic on hex>.<pmic off hex>
   GET /preview.png the same image as a PNG (?scale=2 for a bigger view)
   GET /board.json  what's on the board (debugging)
   GET /gallery     every layout rendered from offline sample data
@@ -62,21 +63,22 @@ def healthz():
 
 @app.get("/frame.bin")
 def frame_bin(request: Request, battery: int | None = Query(None, ge=0, le=100), layout: str | None = None,
-              device: str | None = Query(None, min_length=1, max_length=64)):
+              device: str | None = Query(None, min_length=1, max_length=64),
+              boot: str | None = Query(None, max_length=16)):
     _check_layout(layout)
     f = _frame(layout, battery)
     headers = {"ETag": f'"{f.etag}"', "X-Sleep-Seconds": str(f.sleep_seconds), "Cache-Control": "no-cache"}
     inm = request.headers.get("if-none-match", "").strip('"')
     status = 304 if inm == f.etag else 200
-    _record(device or (request.client.host if request.client else "unknown"), battery, status, f.sleep_seconds)
+    _record(device or (request.client.host if request.client else "unknown"), battery, status, f.sleep_seconds, boot)
     if status == 304:
         return Response(status_code=304, headers=headers)
     return Response(f.native, media_type="application/octet-stream", headers=headers)
 
 
-def _record(device: str, battery: int | None, status: int, sleep_s: int) -> None:
+def _record(device: str, battery: int | None, status: int, sleep_s: int, boot: str | None = None) -> None:
     try:
-        _devices.record(device, battery, status, sleep_s)
+        _devices.record(device, battery, status, sleep_s, boot=boot)
     except Exception:  # a logging failure must never stop the frame getting its picture
         import logging
         logging.getLogger(__name__).exception("couldn't log the check-in")

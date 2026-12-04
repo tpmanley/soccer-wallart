@@ -5,9 +5,15 @@ The log is a small SQLite file next to config.yaml, so it survives container reb
 
 A frame is identified by its `device` query parameter if it sends one, else by its IP address
 (give it a DHCP reservation so that stays stable).
+
+Frames also send `boot=<reset>.<wake>.<pmic on>.<pmic off>` (firmware 8cbe44a+): the ESP32 reset
+reason, the deep-sleep wake cause, and the AXP2101's latched power-on (0x20) and power-off (0x21)
+source registers in hex. A normal wake is reset reason 8 (deep sleep); anything else is a restart,
+and after a power-on the power-off register says why the frame lost power.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 import time
@@ -23,6 +29,43 @@ CHARGE_RISE = 5
 MIN_SPAN_HOURS = 6
 MIN_DROP = 2
 
+BOOT_RE = re.compile(r"^\d{1,2}\.\d{1,2}\.[0-9a-fA-F]{1,2}\.[0-9a-fA-F]{1,2}$")
+DEEP_SLEEP_RESET = 8
+# esp_reset_reason_t
+RESET_REASONS = {
+    0: "unknown reset", 1: "power-on (the frame had been off)", 2: "reset pin", 3: "software restart",
+    4: "crash (panic)", 5: "interrupt watchdog", 6: "task watchdog", 7: "watchdog", 8: "deep-sleep wake",
+    9: "brownout (supply voltage dipped)", 10: "SDIO reset", 11: "USB reset (flashing or serial monitor)",
+    12: "JTAG reset", 13: "eFuse error", 14: "power glitch", 15: "CPU lockup",
+}
+# Restarts worth a warning. Power-on, software, USB and reset-pin restarts are expected when someone
+# switches the frame on or flashes it, so they're reported but not flagged.
+UNEXPECTED_RESETS = {0, 4, 5, 6, 7, 9, 13, 14, 15}
+# esp_sleep_source_t
+WAKE_CAUSES = {0: "not a sleep wake", 2: "EXT0 pin", 3: "KEY button", 4: "timer", 7: "GPIO", 8: "UART"}
+# AXP2101 register 0x20 (power-on source) and 0x21 (power-off source), by bit
+PMIC_ON_BITS = {0: "PWR button", 1: "IRQ pin", 2: "USB power connected", 3: "battery charged back to normal",
+                4: "battery inserted", 5: "EN pin"}
+PMIC_OFF_BITS = {0: "PWR button held down", 1: "software power-off", 2: "PWRON pin",
+                 3: "battery too low (VSYS undervoltage)", 4: "USB overvoltage", 5: "DC-DC undervoltage",
+                 6: "DC-DC overvoltage", 7: "PMIC over-temperature"}
+
+
+def decode_boot(code: str) -> dict:
+    """Decode a frame's `boot` parameter into plain words."""
+    r, w, on, off = code.split(".")
+    r, w, on, off = int(r), int(w), int(on, 16), int(off, 16)
+
+    def bits(v: int, names: dict) -> list[str]:
+        return [names.get(i, f"bit {i}") for i in range(8) if v >> i & 1]
+
+    return {
+        "code": code, "reset_reason": r, "reset": RESET_REASONS.get(r, f"reset reason {r}"),
+        "wake_cause": w, "wake": WAKE_CAUSES.get(w, f"wake cause {w}"),
+        "restart": r != DEEP_SLEEP_RESET, "unexpected": r in UNEXPECTED_RESETS,
+        "pmic_on_source": bits(on, PMIC_ON_BITS), "pmic_off_source": bits(off, PMIC_OFF_BITS),
+    }
+
 
 class DeviceLog:
     def __init__(self, path: str | Path, keep_days: int = 180):
@@ -36,16 +79,21 @@ class DeviceLog:
             "CREATE TABLE IF NOT EXISTS checkins ("
             " ts REAL NOT NULL, device TEXT NOT NULL, battery INTEGER,"
             " status INTEGER NOT NULL, sleep_s INTEGER)")
+        cols = {r[1] for r in self._db.execute("PRAGMA table_info(checkins)")}
+        if "boot" not in cols:
+            self._db.execute("ALTER TABLE checkins ADD COLUMN boot TEXT")
         self._db.execute("CREATE INDEX IF NOT EXISTS checkins_device_ts ON checkins (device, ts)")
         self._db.commit()
         self._pruned = 0.0
 
     def record(self, device: str, battery: int | None, status: int, sleep_s: int | None,
-               ts: float | None = None) -> None:
+               ts: float | None = None, boot: str | None = None) -> None:
         ts = time.time() if ts is None else ts
+        if boot is not None and not BOOT_RE.match(boot):
+            boot = None
         with self._lock:
-            self._db.execute("INSERT INTO checkins VALUES (?, ?, ?, ?, ?)",
-                             (ts, device, battery, status, sleep_s))
+            self._db.execute("INSERT INTO checkins (ts, device, battery, status, sleep_s, boot)"
+                             " VALUES (?, ?, ?, ?, ?, ?)", (ts, device, battery, status, sleep_s, boot))
             if ts - self._pruned > 86400:
                 self._db.execute("DELETE FROM checkins WHERE ts < ?", (ts - self.keep_days * 86400,))
                 self._pruned = ts
@@ -63,6 +111,23 @@ class DeviceLog:
                 "SELECT ts, battery, status, sleep_s FROM checkins WHERE device = ? AND ts >= ? ORDER BY ts",
                 (device, since)).fetchall()
 
+    def restarts(self, device: str, since: float, tz: ZoneInfo) -> list[dict]:
+        """Check-ins that weren't a normal deep-sleep wake, newest first, with how long the frame had
+        been silent before each one."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT ts, boot, (SELECT MAX(p.ts) FROM checkins p WHERE p.device = c.device AND p.ts < c.ts)"
+                " FROM checkins c WHERE device = ? AND ts >= ? AND boot IS NOT NULL ORDER BY ts DESC",
+                (device, since)).fetchall()
+        out = []
+        for ts, boot, prev in rows:
+            d = decode_boot(boot)
+            if not d["restart"]:
+                continue
+            out.append({"at": _iso(ts, tz), **d,
+                        "silent_before_minutes": round((ts - prev) / 60) if prev else None})
+        return out
+
     # -------------------------------------------------------------------------------------------
     def summary(self, device: str, now: datetime, tz: ZoneInfo) -> dict:
         """Latest state, check-in counts and the battery estimate for one frame."""
@@ -76,6 +141,9 @@ class DeviceLog:
         week = [per_day.get(today - timedelta(days=i), 0) for i in range(1, 8)]
         est = estimate(readings, now.timestamp())
         last_dt = datetime.fromtimestamp(last_ts, timezone.utc)
+        with self._lock:
+            boot = self._db.execute("SELECT boot FROM checkins WHERE device = ? AND boot IS NOT NULL"
+                                    " ORDER BY ts DESC LIMIT 1", (device,)).fetchone()
         next_dt = last_dt + timedelta(seconds=last_sleep) if last_sleep else None
         return {
             "device": device,
@@ -89,6 +157,8 @@ class DeviceLog:
             "checkins_today": per_day.get(today, 0),
             "checkins_last_24h": sum(1 for r in rows if r[0] >= now.timestamp() - 86400),
             "checkins_per_day_7d": round(sum(week) / 7, 1),
+            "last_boot": decode_boot(boot[0]) if boot else None,
+            "restarts_7d": self.restarts(device, now.timestamp() - 7 * 86400, tz),
             **{k: (_iso(v, tz) if k.endswith("_at") and v is not None else v) for k, v in est.items()},
         }
 
