@@ -216,7 +216,7 @@ def test_pack_native():
                          (NATIVE_CODE["green"] << 4) | NATIVE_CODE["red"]])
 
 
-@pytest.mark.parametrize("layout", ["sunburst", "diagonal", "deco"])
+@pytest.mark.parametrize("layout", ["sunburst", "diagonal", "deco", "snowfall", "candycane", "ornaments"])
 def test_full_render_only_palette_colors(layout):
     c = cfg()
     svc = Service(c, provider=object())
@@ -542,7 +542,7 @@ def test_list_layout_makes_room_for_last_rows():
     assert list_layout(0, 2) == (0, 2)
 
 
-@pytest.mark.parametrize("layout", ["sunburst", "diagonal", "deco"])
+@pytest.mark.parametrize("layout", ["sunburst", "diagonal", "deco", "snowfall", "candycane", "ornaments"])
 def test_render_with_several_results(layout):
     c = cfg(teams=[TeamConfig(name="Minnesota", espn_id="17362"), TeamConfig(name="Arsenal", espn_id="359")])
     b = sample_board("s1", NOW)
@@ -837,3 +837,37 @@ def test_busy_league_round_cannot_push_your_teams_result_off_the_column():
             mk("ucl", ct(24, 14), comp=UCL_C, home="psg", away="bar")]
     b = build_board(ms2, c, ct(21, 10))
     assert "ymin" in ids(b.earlier)
+
+
+# --- Christmas theme ----------------------------------------------------------
+from datetime import date  # noqa: E402
+
+from soccer_wallart.art.christmas import CHRISTMAS_LAYOUTS  # noqa: E402
+from soccer_wallart.art.layouts import LAYOUTS  # noqa: E402
+from soccer_wallart.art.poster import choose_layout  # noqa: E402
+from soccer_wallart.art.themes import theme_for  # noqa: E402
+
+
+def test_christmas_theme_is_december_only():
+    assert theme_for(date(2026, 11, 30)) == "regular"
+    assert theme_for(date(2026, 12, 1)) == "christmas"
+    assert theme_for(date(2026, 12, 31)) == "christmas"
+    assert theme_for(date(2027, 1, 1)) == "regular"
+
+
+def test_choose_layout_follows_the_season():
+    for m in sample_matches():
+        assert choose_layout(m, date(2026, 12, 7)) in CHRISTMAS_LAYOUTS
+        assert choose_layout(m, date(2027, 1, 7)) in LAYOUTS
+
+
+def test_december_frame_uses_a_christmas_layout_and_switches_back():
+    c = cfg()
+    svc = Service(c, provider=object())
+    b = sample_board("s1", NOW)
+    dec = svc.render(b, datetime(2026, 12, 7, 18, 0, tzinfo=timezone.utc))
+    jan = svc.render(b, datetime(2027, 1, 2, 18, 0, tzinfo=timezone.utc))
+    name = choose_layout(b.featured, date(2026, 12, 7))
+    assert dec.png == svc.render(b, datetime(2026, 12, 7, 18, 0, tzinfo=timezone.utc), layout=name).png
+    regular = choose_layout(b.featured, date(2027, 1, 2))
+    assert jan.png == svc.render(b, datetime(2027, 1, 2, 18, 0, tzinfo=timezone.utc), layout=regular).png

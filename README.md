@@ -105,6 +105,7 @@ Use either a VM or an LXC container. For an **LXC** (e.g. Debian 12):
 
 ### Art
 - `art/layouts.py` holds three poster layouts: **sunburst**, **diagonal** (team-color split) and **deco** (floodlit stadium). Each match gets one, chosen by a stable hash of the match. Force one with `?layout=`.
+- `art/christmas.py` holds the Christmas theme, used through December instead (`art/themes.py` picks by date): **snowfall** (snowy night, trees, moon-ball), **candycane** (striped, wreath around the ball) and **ornaments** (fairy lights, club-colored baubles). In December the no-match poster is the snowy scene with SEASON'S GREETINGS.
 - Team colors come from ESPN, mapped to the panel colors by hue. `CLUB_OVERRIDES` in `art/palette.py` and per-team `colors:` in the config fix clubs whose ESPN colors don't match the kit (for example, Barcelona as blue and red).
 - Named derbies (El Clásico, the North London Derby, …) get a ribbon. Add more in `competitions.py`.
 - Favorite clubs get a hand-drawn look-alike emblem: Minnesota United, Real Madrid, Barcelona, Liverpool, Crystal Palace, PSG and the US men's and women's national teams so far (the women's version has four stars above the shield). To add a club, write a drawing function in `art/emblems.py` and register its ESPN team id in `EMBLEMS`. Every other club gets a generated shield.

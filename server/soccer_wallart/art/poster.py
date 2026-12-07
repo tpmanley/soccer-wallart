@@ -1,7 +1,7 @@
 """Compose the full 800x480 board: featured-match poster (left) + fixture list (right)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from PIL import Image
@@ -11,7 +11,8 @@ from ..data.models import Match, Team
 from ..selection import team_perspective
 from . import motifs
 from .canvas import Canvas
-from .layouts import LAYOUTS, Kit
+from .layouts import Kit
+from .themes import ALL_LAYOUTS, layouts_for, theme_for
 from .palette import accent, contrast_on, team_colors
 
 PX0, PY0, PX1, PY1 = 10, 10, 530, 470      # poster
@@ -88,8 +89,9 @@ def _name(team: Team) -> str:
     return team.name.upper()
 
 
-def choose_layout(match: Match) -> str:
-    names = sorted(LAYOUTS)
+def choose_layout(match: Match, day: date) -> str:
+    """A stable pick per match from the season's layouts (Christmas ones in December)."""
+    names = sorted(layouts_for(day))
     return names[motifs.seed_of(match.id) % len(names)]
 
 
@@ -101,7 +103,8 @@ def draw_featured(c: Canvas, m: Match, fmt: Formatter, overrides, layout: str | 
     art_box = (PX0, BANNER_B, PX1, NAMES_T)
     # Draw the art on its own layer and clip it, so motifs can't bleed into the type areas.
     art = c.layer("white")
-    LAYOUTS[layout or choose_layout(m)](art, art_box, home, away)
+    layout = layout or choose_layout(m, fmt.now.date())
+    ALL_LAYOUTS[layout](art, art_box, home, away)
     c.paste_rect(art, PX0, BANNER_B, PX1, NAMES_T)
     c.rect(PX0, PY0, PX1, BANNER_B, fill="black")
 
@@ -123,7 +126,7 @@ def draw_featured(c: Canvas, m: Match, fmt: Formatter, overrides, layout: str | 
             rib = d if d in ("TODAY", "TOMORROW") else fmt.weekday(m.kickoff)
             if rib == "TODAY" and fmt.local(m.kickoff).hour >= 17:
                 rib = "TONIGHT"
-    if layout_ribbon_ok(layout or choose_layout(m)):
+    if layout_ribbon_ok(layout):
         motifs.ribbon(c, (PX0 + PX1) / 2, BANNER_B + 26, rib, fill=rib_fill)
 
     # name block
@@ -167,11 +170,12 @@ def layout_ribbon_ok(layout: str) -> bool:
 
 def draw_empty(c: Canvas, fmt: Formatter):
     box = (PX0, BANNER_B, PX1, NAMES_T)
-    from .layouts import sunburst as sb
-    sb(c, box, Kit("x", "", "white", "black"), Kit("y", "", "white", "black"))
-    # cover the shields: plain poster
+    christmas = theme_for(fmt.now.date()) == "christmas"
+    art = ALL_LAYOUTS["snowfall" if christmas else "sunburst"]
+    art(c, box, Kit("x", "", "white", "black"), Kit("y", "", "white", "black"))
     c.rect(PX0, PY0, PX1, BANNER_B, fill="black")
-    c.text((PX0 + PX1) / 2, 33, "THE BEAUTIFUL GAME", c.geo(19, 800), "yellow", "mm", spacing=3)
+    banner = "SEASON'S GREETINGS" if christmas else "THE BEAUTIFUL GAME"
+    c.text((PX0 + PX1) / 2, 33, banner, c.geo(19, 800), "yellow", "mm", spacing=3)
     c.rect(PX0, NAMES_T, PX1, PY1, fill="black")
     c.text((PX0 + PX1) / 2, NAMES_T + 42, "NO MATCHES", c.slab(38), "white", "mm", spacing=1)
     c.text((PX0 + PX1) / 2, NAMES_T + 84, "THIS WEEK", c.slab(30), "yellow", "mm", spacing=1)

@@ -23,7 +23,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 
-from .art.layouts import LAYOUTS
+from .art.themes import ALL_LAYOUTS as LAYOUTS
 from .config import load_config
 from .sample import sample_board, sample_matches
 from .devices import DeviceLog

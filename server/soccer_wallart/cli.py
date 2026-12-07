@@ -31,7 +31,7 @@ def cmd_render(args):
 
 def cmd_gallery(args):
     """Render every layout with offline sample data."""
-    from .art.layouts import LAYOUTS
+    from .art.themes import ALL_LAYOUTS as LAYOUTS
     from .sample import sample_board, sample_matches
     from .service import Service
     cfg = load_config(args.config, required=False)
@@ -76,7 +76,7 @@ def main(argv=None):
 
     r = sub.add_parser("render", help="render the live board to PNG/.bin")
     r.add_argument("-o", "--out", default="board.png")
-    r.add_argument("--layout", choices=["sunburst", "diagonal", "deco"])
+    r.add_argument("--layout", choices=["sunburst", "diagonal", "deco", "snowfall", "candycane", "ornaments"])
     r.set_defaults(fn=cmd_render)
 
     g = sub.add_parser("gallery", help="render all layouts from sample data")
