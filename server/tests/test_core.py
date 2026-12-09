@@ -839,6 +839,25 @@ def test_busy_league_round_cannot_push_your_teams_result_off_the_column():
     assert "ymin" in ids(b.earlier)
 
 
+def test_busy_league_round_cannot_push_your_teams_fixture_off_the_column():
+    # 2026-12-09: Real Madrid took the poster and Liverpool, kicking off at the same time, was
+    # listed after five other Champions League games, so it fell off the column.
+    c = cfg(teams=[TeamConfig(name="Minnesota United", espn_id="17362", leagues=["usa.1"]),
+                   TeamConfig(name="Paris Saint-Germain", espn_id="160", leagues=["uefa.champions"])])
+    ms = [mk("ucl", ct(21, 14), comp=UCL_C, home="psg", away="bar")]
+    ms += [epl(f"e{i}", ct(21, 13), "pre") for i in range(5)]
+    ms += [mk("min", ct(21, 14), home="min", away="stl")]
+    b = build_board(ms, c, ct(21, 10))
+    assert b.featured.id == "ucl" and b.mode == "today"
+    assert len(b.upcoming) == 5 and ids(b.upcoming)[-1] == "min"   # kept, still in kickoff order
+    # The same on a NEXT UP day, and your team goes first among games kicking off together.
+    ms2 = [mk("ucl", ct(22, 14), comp=UCL_C, home="psg", away="bar")]
+    ms2 += [epl(f"e{i}", ct(22, 15), "pre") for i in range(6)]
+    ms2 += [mk("min", ct(22, 15), home="min", away="stl")]
+    b = build_board(ms2, c, ct(21, 10))
+    assert b.mode == "next" and ids(b.upcoming)[0] == "min" and len(b.upcoming) == 5
+
+
 # --- Christmas theme ----------------------------------------------------------
 from datetime import date  # noqa: E402
 

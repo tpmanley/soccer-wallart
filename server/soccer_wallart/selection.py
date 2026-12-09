@@ -137,7 +137,7 @@ def build_board(matches: list[Match], cfg: Config, now: datetime) -> Board:
     hold_until = None
     if featured is not None and featured.is_finished and cfg.refresh.result_hold != "fixed":
         hold_until = hold_end(featured, matches, cfg)
-    board = Board(featured=featured, upcoming=rest[: cfg.list_size], generated_at=now,
+    board = Board(featured=featured, upcoming=_pick_fixtures(rest, cfg.list_size, cfg), generated_at=now,
                   hold_until=hold_until)
     _fill_column(board, matches, cfg, now)
     return board
@@ -163,7 +163,7 @@ def _fill_column(board: Board, matches: list[Match], cfg: Config, now: datetime)
     done = sorted((m for m in today if m.is_result), key=lambda m: m.kickoff, reverse=True)
     n = cfg.list_size
     if to_come:
-        board.mode, board.upcoming = "today", to_come[:n]
+        board.mode, board.upcoming = "today", _pick_fixtures(to_come, n, cfg)
         board.results = _pick_results(done, n - len(board.upcoming), cfg)
     elif done:
         board.mode, board.upcoming, board.results = "results", [], _pick_results(done, n, cfg)
@@ -181,7 +181,18 @@ def _fill_column(board: Board, matches: list[Match], cfg: Config, now: datetime)
         later = sorted((m for m in matches
                         if _relevant(m, cfg) and end <= m.kickoff <= horizon and m.state == "pre"
                         and m.id != fid), key=lambda m: m.kickoff)
-        board.later = later[:spare]
+        board.later = _pick_fixtures(later, spare, cfg)
+
+
+def _pick_fixtures(fixtures: list[Match], k: int, cfg: Config) -> list[Match]:
+    """Up to k of `fixtures` (soonest first). Your teams' games are kept first, so a busy league
+    round can't push one of them off the column; the rest go to the soonest league games. The
+    picks stay in kickoff order, with your teams' games first among those kicking off together."""
+    if k <= 0:
+        return []
+    mine = lambda m: not (m.team_ids & cfg.team_ids)  # noqa: E731  False sorts first
+    keep = {m.id for m in sorted(fixtures, key=lambda m: (mine(m), m.kickoff))[:k]}
+    return sorted((m for m in fixtures if m.id in keep), key=lambda m: (m.kickoff, mine(m)))
 
 
 def _pick_results(results: list[Match], k: int, cfg: Config) -> list[Match]:
